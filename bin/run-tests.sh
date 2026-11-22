@@ -23,25 +23,8 @@ for test_dir in tests/*; do
     test_dir_path=$(realpath "${test_dir}")
     results_file_path="${test_dir_path}/results.json"
     expected_results_file_path="${test_dir_path}/expected_results.json"
-    stack_root=$(stack --resolver lts-22.44 path --stack-root)
 
     bin/run.sh "${test_dir_name}" "${test_dir_path}" "${test_dir_path}"
-
-    # Normalize the message in the results file
-    if jq -e '.message != null' "${results_file_path}" > /dev/null; then
-        message=$(
-            jq -r .message "${results_file_path}" \
-            | sed "
-		1d
-                2 {
-                    s@/tmp/.*/${test_dir_name}/@/solution/@
-                    s/error: .*/error/
-                }
-                s@/opt/test-runner/.*ghc-9.6.7 @@"
-        )
-        jq --arg m "${message}" '.message = $m' "${results_file_path}" > "${results_file_path}.updated"
-        mv "${results_file_path}.updated" "${results_file_path}"
-    fi
 
     # Compare results
     echo "${test_dir_name}: comparing results.json to expected_results.json"
