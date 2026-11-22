@@ -27,7 +27,7 @@ hspecFormatterPath :: String
 hspecFormatterPath = "pre-compiled/test/HspecFormatter.hs"
 
 -- If a second path is given, the modified package.yaml is also written there
--- as JSON, so that bin/fast-run.sh can read it with jq.
+-- as JSON, so that bin/run.sh can read it with jq.
 modifyTests :: String -> Maybe String -> IO ()
 modifyTests inputDir jsonFile = do
   let testFile = inputDir ++ "/test/Tests.hs"

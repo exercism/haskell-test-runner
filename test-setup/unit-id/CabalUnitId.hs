@@ -1,5 +1,5 @@
 -- Prints the unit id that Cabal gives a package's library when stack
--- configures it, so that bin/fast-run.sh can compile the library under the
+-- configures it, so that bin/run.sh can compile the library under the
 -- same id. GHC prints this id in call stacks, so it shows up in test messages.
 --
 -- Usage: cabal-unit-id <name-version> <unit ids of all the package's dependencies, sorted by name>
