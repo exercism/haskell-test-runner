@@ -37,7 +37,7 @@ RUN set -eux; \
 # ---- runner: slim base + only what GHC needs to compile & link each solution ----
 # Pinned Debian 13 (trixie) slim, matching the lean/racket/ocaml/dart/vlang test
 # runners so the base layer is shared (deduplicated) on Exercism's servers.
-FROM debian:trixie-slim@sha256:a29215f6a35e51e22adffa17f89e9d2ef06214e64a2bad10d765c46aea49f11f AS runner
+FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS runner
 
 # stack compiles each solution at runtime, so GHC needs a C toolchain and the
 # libraries it links against:
