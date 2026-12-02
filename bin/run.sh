@@ -27,7 +27,7 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 # If any required arguments is missing, print the usage and exit
-if [[ -z "${1:-}" || -z "${2:-}" || -z "${3:-}" ]]; then
+if [[ -z "$1" || -z "$2" || -z "$3" ]]; then
     echo "usage: ./bin/run.sh exercise-slug /absolute/path/to/two-fer/solution/folder/ /absolute/path/to/output/directory/"
     exit 1
 fi
@@ -72,6 +72,8 @@ fail() {
 setup_output=$(/opt/test-runner/bin/setup-tests "${solution}" "${package_json}" 2>&1) || fail "${setup_output}"
 
 cd "${solution}"
+# The copy of the solution can contain a results.json of its own. Remove it, so
+# that a crash before the tests write their results can't report the old file.
 rm -f results.json
 
 # Print a field that hpack allows as either a string or a list, one per line.
@@ -95,17 +97,17 @@ deps() {
            | if type == \"object\" then .name else . end" "${package_json}" \
         | sed -E 's/^[[:space:]]*([A-Za-z0-9-]+).*/\1/' | sort -u
 }
-lib_deps=$(deps "${lib}")
-test_deps=$(deps "${tst}")
+mapfile -t lib_deps < <(deps "${lib}")
+mapfile -t test_deps < <(deps "${tst}")
 
 # The runner has no network, so only packages built into the image can be used.
-for dep in ${lib_deps} ${test_deps}; do
+for dep in "${lib_deps[@]}" "${test_deps[@]}"; do
     [[ "${dep}" == "${name}" ]] || grep -q "^${dep} " "${precompiled}/units.txt" \
         || fail "The package '${dep}' is not available in the test runner."
 done
-! grep -qx -- "${name}" <<< "${lib_deps}" || fail "The library can't depend on its own package."
+! printf '%s\n' "${lib_deps[@]}" | grep -qxF -e "${name}" || fail "The library can't depend on its own package."
 
-# Look up the unit ids of package names (other than this package itself).
+# Print the unit ids of package names (other than this package itself), one per line.
 unit_ids() {
     local dep
     for dep in "$@"; do
@@ -115,8 +117,14 @@ unit_ids() {
 }
 
 # Cabal passes ghc-options and default-extensions to GHC as they are.
-ghc_options() { list '.["ghc-options"]'; list "$1[\"ghc-options\"]"; }
+# An hpack ghc-options entry can hold several flags ("-Wall -Werror"), so this
+# prints one flag per line.
+ghc_options() { { list '.["ghc-options"]'; list "$1[\"ghc-options\"]"; } | tr -s '[:space:]' '\n'; }
 extensions() { { list '.["default-extensions"]'; list "$1[\"default-extensions\"]"; } | sed 's/^/-X/'; }
+mapfile -t lib_extensions < <(extensions "${lib}")
+mapfile -t lib_options < <(ghc_options "${lib}")
+mapfile -t test_extensions < <(extensions "${tst}")
+mapfile -t test_options < <(ghc_options "${tst}")
 
 # hpack lists every module in a component's source folders, so Cabal compiles
 # them all, even ones nothing imports.
@@ -156,13 +164,15 @@ fi
 # dependencies (library and tests together), sorted by name. GHC prints the
 # unit id in call stacks (for example when a solution calls `error`), so we
 # use the same one to keep test messages the same as under stack.
-unit_id=$(/opt/test-runner/bin/cabal-unit-id "${name}-${version}" $(unit_ids $(sort -u <<< "${lib_deps}"$'\n'"${test_deps}")))
+mapfile -t all_deps < <(printf '%s\n' "${lib_deps[@]}" "${test_deps[@]}" | sort -u)
+mapfile -t all_unit_ids < <(unit_ids "${all_deps[@]}")
+unit_id=$(/opt/test-runner/bin/cabal-unit-id "${name}-${version}" "${all_unit_ids[@]}")
 
 # These are the flags Cabal passes to GHC, minus the ones for the shared
 # library, the Paths_ module and its generated include folders.
 common=(--make -fbuilding-cabal-package -fdiagnostics-color=never -O -static
         -hide-all-packages -no-user-package-db -package-db "${SNAPSHOT_DB}")
-output_dirs() { echo "-outputdir $1 -odir $1 -hidir $1 -stubdir $1"; }
+output_dirs() { printf '%s\n' -outputdir "$1" -odir "$1" -hidir "$1" -stubdir "$1"; }
 
 # Print GHC's errors without its progress lines or the blank lines before
 # the first error, and with paths from the solution folder.
@@ -171,10 +181,13 @@ compile_error() { grep -v '^\[[0-9]* of [0-9]*\] ' <<< "$1" | sed -e "s|${soluti
 # Compile the library as its own unit, with only its own dependencies visible.
 lib_includes=(-i)
 for dir in "${lib_dirs[@]}"; do lib_includes+=("-i${dir}"); done
-lib_output=$("${GHC}" "${common[@]}" -no-link $(output_dirs "${build}/lib") "${lib_includes[@]}" \
-    -this-unit-id "${unit_id}" \
-    $(for d in $(unit_ids ${lib_deps}); do echo "-package-id ${d}"; done) \
-    -XHaskell2010 $(extensions "${lib}") "${exposed_modules[@]}" "${other_modules[@]}" $(ghc_options "${lib}") \
+mapfile -t lib_outdirs < <(output_dirs "${build}/lib")
+mapfile -t lib_dep_ids < <(unit_ids "${lib_deps[@]}")
+lib_packages=()
+for id in "${lib_dep_ids[@]}"; do lib_packages+=(-package-id "${id}"); done
+lib_output=$("${GHC}" "${common[@]}" -no-link "${lib_outdirs[@]}" "${lib_includes[@]}" \
+    -this-unit-id "${unit_id}" "${lib_packages[@]}" \
+    -XHaskell2010 "${lib_extensions[@]}" "${exposed_modules[@]}" "${other_modules[@]}" "${lib_options[@]}" \
     2>&1) || fail "$(compile_error "${lib_output}")"
 
 # Register the library in a package database of its own, as Cabal does, so the
@@ -191,7 +204,7 @@ find "${build}/lib" -name '*.o' -print0 | xargs -0 -r ar rcs "${build}/lib/libHS
     echo "import-dirs: ${build}/lib"
     echo "library-dirs: ${build}/lib"
     echo "hs-libraries: HS${unit_id}"
-    echo "depends: $(unit_ids ${lib_deps} | tr '\n' ' ')"
+    echo "depends: ${lib_dep_ids[*]}"
 } > "${build}/db/${unit_id}.conf"
 "${GHC_PKG}" --package-db "${build}/db" recache > /dev/null
 
@@ -204,11 +217,18 @@ fi
 # Compile and link the tests, with mold as the linker.
 test_includes=(-i)
 for dir in "${test_dirs[@]}"; do test_includes+=("-i${dir}"); done
-test_output=$("${GHC}" "${common[@]}" -package-db "${build}/db" $(output_dirs "${build}/test") "${test_includes[@]}" \
-    $(for d in ${test_deps}; do
-        if [[ "${d}" == "${name}" ]]; then echo "-package-id ${unit_id}"; else echo "-package-id $(unit_ids "${d}")"; fi
-      done) \
-    -XHaskell2010 $(extensions "${tst}") "${main_path}" "${test_modules[@]}" $(ghc_options "${tst}") \
+mapfile -t test_outdirs < <(output_dirs "${build}/test")
+test_packages=()
+for d in "${test_deps[@]}"; do
+    if [[ "${d}" == "${name}" ]]; then
+        test_packages+=(-package-id "${unit_id}")
+    else
+        test_packages+=(-package-id "$(unit_ids "${d}")")
+    fi
+done
+test_output=$("${GHC}" "${common[@]}" -package-db "${build}/db" "${test_outdirs[@]}" "${test_includes[@]}" \
+    "${test_packages[@]}" \
+    -XHaskell2010 "${test_extensions[@]}" "${main_path}" "${test_modules[@]}" "${test_options[@]}" \
     -optl-fuse-ld=mold -o "${build}/test/test" 2>&1) || fail "$(compile_error "${test_output}")"
 
 # At image build, keep the compiled HspecFormatter for every later run.
