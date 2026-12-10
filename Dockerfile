@@ -64,8 +64,7 @@ FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af6
 #   libnuma-dev              - the GHC RTS links -lnuma
 #   libtinfo6                - the ghc-tinfo6 build loads libtinfo.so.6
 #   jq                       - run.sh assembles results.json with it
-#   mold                     - bin/run.sh links the tests with it, in
-#                              about a third of the time ld.gold takes
+#   mold                     - bin/run.sh links the tests with it
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
         gcc binutils binutils-gold libc6-dev libgmp-dev libffi-dev libnuma-dev libtinfo6 jq mold \
@@ -77,7 +76,6 @@ ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
 # The stack-managed GHC and dependency snapshot live under /opt/test-runner; the
 # bindist records absolute paths, so it must land at the same path it built at.
-# bin/run.sh calls GHC directly, so the runner doesn't need stack itself.
 COPY --from=builder /opt/test-runner /opt/test-runner
 
 WORKDIR /opt/test-runner

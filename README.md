@@ -11,7 +11,8 @@ To run the tests of an arbitrary exercise, do the following:
 
 Once the test runner has finished, its results will be written to `<output-dir>/results.json`.
 
-`bin/run.sh` calls the GHC and the package snapshot installed in the Docker image, so it only works inside the image. To run it on your own machine, use `bin/run-in-docker.sh` (see below).
+`bin/run.sh` calls the GHC and the package snapshot installed in the Docker image, so it only works inside the image.
+To run it on your own machine, use `bin/run-in-docker.sh` (see below).
 
 ## Run the test runner on an exercise using Docker
 

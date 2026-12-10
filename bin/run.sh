@@ -3,13 +3,18 @@
 # Synopsis:
 # Run the test runner on a solution.
 #
-# This script builds and runs the tests by calling GHC directly, with the
-# flags Cabal uses, against the lts-22.44 snapshot prebuilt in the image.
-# `stack build --test` spent most of each run on work that is the same for
-# every solution: starting stack, configuring the package with Cabal, building
-# a shared library, and installing and registering the package. This script
-# skips all of that. It also links the tests with mold, which is much faster
-# than ld.gold, and uses a copy of HspecFormatter compiled at image build.
+# The steps are:
+# 1. Copy the solution to a work folder, and run setup-tests on it. setup-tests
+#    makes the tests use our hspec formatter, which writes results.json, and
+#    writes package.yaml as JSON.
+# 2. Read the library and the test suite from package.yaml: their dependencies,
+#    modules, language extensions and GHC options.
+# 3. Compile the library with GHC against the lts-22.44 snapshot in the image,
+#    and register it in a package database of its own.
+# 4. Compile the tests against the library, reusing the HspecFormatter compiled
+#    at image build, and link them with mold.
+# 5. Run the tests, and move their results.json to the output folder.
+# If a step fails, results.json holds an error with that step's output.
 
 # Arguments:
 # $1: exercise slug
@@ -37,9 +42,8 @@ input_dir="${2%/}"
 output_dir="${3%/}"
 results_file="${output_dir}/results.json"
 
-# ghc.env is written at image build. It sets GHC and GHC_PKG (the
-# stack-managed compiler) and SNAPSHOT_DB (the prebuilt snapshot's package
-# database).
+# ghc.env is written at image build. It sets GHC and GHC_PKG (the compiler)
+# and SNAPSHOT_DB (the prebuilt snapshot's package database).
 # shellcheck source=/dev/null
 source /opt/test-runner/ghc.env
 precompiled=/opt/test-runner/prebuilt
@@ -163,7 +167,8 @@ fi
 # Cabal's unit id hashes the package id with the unit ids of all the package's
 # dependencies (library and tests together), sorted by name. GHC prints the
 # unit id in call stacks (for example when a solution calls `error`), so we
-# use the same one to keep test messages the same as under stack.
+# use the same one to match the messages students see when they run the tests
+# with stack.
 mapfile -t all_deps < <(printf '%s\n' "${lib_deps[@]}" "${test_deps[@]}" | sort -u)
 mapfile -t all_unit_ids < <(unit_ids "${all_deps[@]}")
 unit_id=$(/opt/test-runner/bin/cabal-unit-id "${name}-${version}" "${all_unit_ids[@]}")
@@ -237,8 +242,7 @@ if [[ -n "${SAVE_FORMATTER:-}" ]]; then
 fi
 
 # Run the tests from the package folder, where HspecFormatter writes
-# results.json, as stack did. If the tests crash before writing it, show
-# their output.
+# results.json. If the tests crash before writing it, show their output.
 run_output=$("${build}/test/test" 2>&1) || true
 [[ -f results.json ]] || fail "${run_output}"
 mv results.json "${results_file}"
