@@ -76,9 +76,6 @@ fail() {
 setup_output=$(/opt/test-runner/bin/setup-tests "${solution}" "${package_json}" 2>&1) || fail "${setup_output}"
 
 cd "${solution}"
-# The copy of the solution can contain a results.json of its own. Remove it, so
-# that a crash before the tests write their results can't report the old file.
-rm -f results.json
 
 # Print a field that hpack allows as either a string or a list, one per line.
 list() { jq -r "($1 // []) | if type == \"string\" then [.] else . end | .[]" "${package_json}"; }
