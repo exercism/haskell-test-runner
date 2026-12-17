@@ -16,6 +16,8 @@
 # ./bin/run.sh two-fer /absolute/path/to/two-fer/solution/folder/ /absolute/path/to/output/directory/
 
 resolver=lts-22.44
+# The test runner interface limits the message to 65535 characters
+max_message_length=65535
 
 set -euo pipefail
 
@@ -82,7 +84,9 @@ if ! [[ -f "${results_file}" ]]; then
         test_output=$(sed -n -E -e '1,/^Building library for/!p' <<< "${test_output}")
     fi
 
-    jq -n --arg output "${test_output}" '{version: 2, status: "error", message: $output}' > "${results_file}"
+    # Keep the start of the output, as the first errors are the ones to fix first
+    jq -n --arg output "${test_output}" --argjson max "${max_message_length}" \
+        '{version: 2, status: "error", message: ($output | if length > $max then .[:$max - 20] + "\n[output truncated]" else . end)}' > "${results_file}"
 fi
 
 # Drop the tmp dir

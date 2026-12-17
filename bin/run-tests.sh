@@ -37,6 +37,7 @@ for test_dir in tests/*; do
                     s@/tmp/.*/${test_dir_name}/@/solution/@
                     s/error: .*/error/
                 }
+                s@/tmp/tmp\.[^/]*/${test_dir_name}/@/solution/@g
                 s@/opt/test-runner/.*ghc-9.6.7 @@"
         )
         jq --arg m "${message}" '.message = $m' "${results_file_path}" > "${results_file_path}.updated"
